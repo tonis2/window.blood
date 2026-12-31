@@ -1,0 +1,7 @@
+Package {
+    name: "win_demo"
+    entry: "win_demo.main"
+    deps: [
+        Dep { name: "win", allow_ffi: true }
+    ]
+}

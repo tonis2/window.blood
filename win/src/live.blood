@@ -1,0 +1,283 @@
+namespace win
+
+pub const FLAG_SHOULD_CLOSE: u32 = 1u32
+pub const FLAG_FULLSCREEN: u32 = 2u32
+pub const FLAG_POINTER_LOCKED: u32 = 4u32
+pub const FLAG_SCROLL_PRECISE: u32 = 8u32
+
+priv const MAX_POLL_EVENTS: u64 = 512u64
+priv const MAX_POLL_TEXT: u64 = 1024u64
+priv const MAX_CLIPBOARD_BYTES: u64 = 65536u64
+
+@repr(C) @derive(Copy)
+pub struct RawEvent {
+    pub event_type: u32 = 0u32
+    pub key: u32 = 0u32
+}
+
+@repr(C)
+pub struct RawSnapshot {
+    pub pressed_lo: u64 = 0u64
+    pub pressed_hi: u64 = 0u64
+    pub width: f32 = 0.0f32
+    pub height: f32 = 0.0f32
+    pub scale: f32 = 1.0f32
+    pub mouse_x: f32 = 0.0f32
+    pub mouse_y: f32 = 0.0f32
+    pub mouse_dx: f32 = 0.0f32
+    pub mouse_dy: f32 = 0.0f32
+    pub scroll_x: f32 = 0.0f32
+    pub scroll_y: f32 = 0.0f32
+    pub backend: u32 = 0u32
+    pub event_count: u32 = 0u32
+    pub text_len: u32 = 0u32
+    pub flags: u32 = 0u32
+    pub reserved: u32 = 0u32
+}
+
+pub extern service WinShim {
+    fn create(
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        title: std.ffi.CStr,
+        preferred_backend: u32,
+    ) -> u64 = "win_blood_create"
+    fn destroy(handle: u64) = "win_blood_destroy"
+    fn poll(
+        handle: u64,
+        wait_for_event: u32,
+        mut out_snap: RawSnapshot,
+        mut out_events: [RawEvent],
+        mut out_text: [u8],
+    ) -> i32 = "win_blood_poll"
+    fn get_snapshot(handle: u64, mut out_snap: RawSnapshot) -> i32 = "win_blood_get_snapshot"
+    fn backend(handle: u64) -> u32 = "win_blood_backend"
+    fn wake(handle: u64) = "win_blood_wake"
+    fn set_title(handle: u64, title: std.ffi.CStr) = "win_blood_set_title"
+    fn set_size(handle: u64, width: i32, height: i32) = "win_blood_set_size"
+    fn set_fullscreen(handle: u64, on: u32) = "win_blood_set_fullscreen"
+    fn maximize(handle: u64) = "win_blood_maximize"
+    fn set_minimized(handle: u64, minimized: u32) = "win_blood_set_minimized"
+    fn set_cursor(handle: u64, shape: u32) = "win_blood_set_cursor"
+    fn set_pointer_lock(handle: u64, locked: u32) = "win_blood_set_pointer_lock"
+    fn create_vk_surface(handle: u64, vk_instance: u64, get_instance_proc_addr: u64) -> u64 = "win_blood_create_vk_surface"
+    fn set_clipboard(handle: u64, text: [u8]) = "win_blood_set_clipboard"
+    fn get_clipboard(handle: u64, mut out: [u8]) -> u64 = "win_blood_get_clipboard"
+}
+
+struct LiveState {
+    handles: Map<u64, u64>
+    next_id: u64
+}
+
+priv fn new_live_state() -> std.sync.Mutex<LiveState> {
+    std.sync.Mutex.new(LiveState {
+        handles: Map.new()
+        next_id: 1u64
+    })
+}
+
+priv fn close_live_state(state: std.sync.Mutex<LiveState>) needs { WinShim } {
+    let raw_list: Vec<u64> = state.with { mut s =>
+        let out: Vec<u64> = []
+        for entry in s.handles.entries() {
+            out.push(entry.1)
+        }
+        s.handles.clear()
+        out
+    }
+    for raw in raw_list {
+        if raw != 0u64 {
+            WinShim.destroy(raw)
+        }
+    }
+}
+
+priv fn lookup_raw(state: std.sync.Mutex<LiveState>, w: Window) -> u64 fails { Error } {
+    let id = w.raw_id()
+    state.with { s =>
+        match s.handles.get_cloned(id) {
+            .Some(raw) => raw
+            .None => fail Error.InvalidHandle { id }
+        }
+    }
+}
+
+priv fn decode_snapshot(raw: RawSnapshot, move events: Vec<Event>, move text: str) -> FrameState {
+    FrameState {
+        keys: KeyState { lo: raw.pressed_lo, hi: raw.pressed_hi }
+        events
+        text
+        width: raw.width
+        height: raw.height
+        scale: if raw.scale > 0.0f32 { raw.scale } else { 1.0f32 }
+        mouse_pos: Vec2 { x: raw.mouse_x, y: raw.mouse_y }
+        mouse_delta: Vec2 { x: raw.mouse_dx, y: raw.mouse_dy }
+        scroll: Vec2 { x: raw.scroll_x, y: raw.scroll_y }
+        scroll_precise: (raw.flags & FLAG_SCROLL_PRECISE) != 0u32
+        should_close: (raw.flags & FLAG_SHOULD_CLOSE) != 0u32
+        fullscreen: (raw.flags & FLAG_FULLSCREEN) != 0u32
+        pointer_locked: (raw.flags & FLAG_POINTER_LOCKED) != 0u32
+        backend: Backend.from_code(raw.backend)
+    }
+}
+
+/// Live OS window layer backed by `WinShim` (Wayland/X11 via runtime `dlopen` on Linux,
+/// Win32 on Windows, Cocoa/CAMetalLayer on macOS). Zero mutable globals.
+pub layer WindowHost.Live(): WindowHost needs { WinShim } {
+    let state: std.sync.Mutex<LiveState> = new_live_state()
+    defer close_live_state(state)
+
+    fn open(desc: WindowDesc) -> Window fails { Error } {
+        let raw: u64 = provide { std.mem.Arena } {
+            let cs = std.ffi.CStr.from_str(desc.title) catch {
+                std.Malformed { .. } => fail Error.Utf8Malformed
+            }
+            WinShim.create(desc.x, desc.y, desc.width, desc.height, cs, desc.backend.code())
+        }
+        if raw == 0u64 {
+            fail Error.BackendUnavailable { backend: "${desc.backend}" }
+        }
+        let id = state.with { mut s =>
+            let assigned = s.next_id
+            s.next_id += 1u64
+            s.handles.insert(assigned, raw)
+            assigned
+        }
+        Window { id }
+    }
+
+    fn close(move w: Window) {
+        let id = Window.into_raw_id(move w)
+        let raw_opt = state.with { mut s => s.handles.remove(id) }
+        if raw_opt is .Some(raw) {
+            if raw != 0u64 {
+                WinShim.destroy(raw)
+            }
+        }
+    }
+
+    fn poll(w: Window, wait: bool) -> FrameState fails { Error } {
+        let raw = lookup_raw(state, w)?
+        let snap = RawSnapshot {}
+        let ev_buf: Vec<RawEvent> = Vec.filled(MAX_POLL_EVENTS, RawEvent {})
+        let txt_buf: Vec<u8> = Vec.filled(MAX_POLL_TEXT, 0u8)
+        let ev_mut = ev_buf.view_of_mut()
+        let txt_mut = txt_buf.view_of_mut()
+        let rc = WinShim.poll(raw, if wait { 1u32 } else { 0u32 }, mut snap, mut ev_mut, mut txt_mut)
+        if rc != 0i32 {
+            fail Error.InvalidHandle { id: w.raw_id() }
+        }
+        let ev_count = snap.event_count.to_u64()
+        let ev_limit = if ev_count < ev_buf.len() { ev_count } else { ev_buf.len() }
+        let events: Vec<Event> = Vec.with_capacity(ev_limit)
+        for i in 0..ev_limit {
+            events.push(Event {
+                kind: EventType.from_code(ev_buf[i].event_type)
+                key: Key.from_code(ev_buf[i].key)
+            })
+        }
+        let txt_len = snap.text_len.to_u64()
+        let txt_limit = if txt_len < txt_buf.len() { txt_len } else { txt_buf.len() }
+        let text = if txt_limit == 0u64 {
+            ""
+        } else {
+            std.text.from_utf8_slice(txt_buf[0..txt_limit]) catch {
+                std.Malformed { .. } => fail Error.Utf8Malformed
+            }
+        }
+        decode_snapshot(snap, move events, move text)
+    }
+
+    fn snapshot(w: Window) -> FrameState fails { Error } {
+        let raw = lookup_raw(state, w)?
+        let snap = RawSnapshot {}
+        let rc = WinShim.get_snapshot(raw, mut snap)
+        if rc != 0i32 {
+            fail Error.InvalidHandle { id: w.raw_id() }
+        }
+        decode_snapshot(snap, [], "")
+    }
+
+    fn backend(w: Window) -> Backend fails { Error } {
+        let raw = lookup_raw(state, w)?
+        Backend.from_code(WinShim.backend(raw))
+    }
+
+    fn wake(w: Window) fails { Error } {
+        let raw = lookup_raw(state, w)?
+        WinShim.wake(raw)
+    }
+
+    fn set_title(w: Window, title: str) fails { Error } {
+        let raw = lookup_raw(state, w)?
+        provide { std.mem.Arena } {
+            let cs = std.ffi.CStr.from_str(title) catch {
+                std.Malformed { .. } => fail Error.Utf8Malformed
+            }
+            WinShim.set_title(raw, cs)
+        }
+    }
+
+    fn set_size(w: Window, width: i32, height: i32) fails { Error } {
+        let raw = lookup_raw(state, w)?
+        WinShim.set_size(raw, width, height)
+    }
+
+    fn set_fullscreen(w: Window, on: bool) fails { Error } {
+        let raw = lookup_raw(state, w)?
+        WinShim.set_fullscreen(raw, if on { 1u32 } else { 0u32 })
+    }
+
+    fn maximize(w: Window) fails { Error } {
+        let raw = lookup_raw(state, w)?
+        WinShim.maximize(raw)
+    }
+
+    fn set_minimized(w: Window, minimized: bool) fails { Error } {
+        let raw = lookup_raw(state, w)?
+        WinShim.set_minimized(raw, if minimized { 1u32 } else { 0u32 })
+    }
+
+    fn set_cursor(w: Window, shape: CursorShape) fails { Error } {
+        let raw = lookup_raw(state, w)?
+        WinShim.set_cursor(raw, shape.code())
+    }
+
+    fn set_pointer_lock(w: Window, locked: bool) fails { Error } {
+        let raw = lookup_raw(state, w)?
+        WinShim.set_pointer_lock(raw, if locked { 1u32 } else { 0u32 })
+    }
+
+    fn set_clipboard(w: Window, text: str) fails { Error } {
+        let raw = lookup_raw(state, w)?
+        let bytes = std.bytes.of_str(text)
+        WinShim.set_clipboard(raw, bytes)
+    }
+
+    fn get_clipboard(w: Window) -> str fails { Error } {
+        let raw = lookup_raw(state, w)?
+        let buf: Vec<u8> = Vec.filled(MAX_CLIPBOARD_BYTES, 0u8)
+        let buf_mut = buf.view_of_mut()
+        let n = WinShim.get_clipboard(raw, mut buf_mut)
+        let limit = if n < buf.len() { n } else { buf.len() }
+        if limit == 0u64 {
+            ""
+        } else {
+            std.text.from_utf8_slice(buf[0..limit]) catch {
+                std.Malformed { .. } => fail Error.Utf8Malformed
+            }
+        }
+    }
+
+    fn create_vk_surface(w: Window, vk_instance: u64, get_instance_proc_addr: u64) -> VkSurfaceHandle fails { Error } {
+        let raw = lookup_raw(state, w)?
+        let surf = WinShim.create_vk_surface(raw, vk_instance, get_instance_proc_addr)
+        if surf == 0u64 {
+            fail Error.SurfaceFailed { message: "failed to create VkSurfaceKHR" }
+        }
+        VkSurfaceHandle { raw: surf }
+    }
+}

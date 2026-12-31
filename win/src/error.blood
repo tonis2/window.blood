@@ -1,0 +1,12 @@
+namespace win
+
+/// Errors returned by window creation, polling, clipboard, and Vulkan surface operations.
+@derive(Eq, Hash, Show)
+pub enum Error {
+    InitFailed { message: str }
+    BackendUnavailable { backend: str }
+    InvalidHandle { id: u64 }
+    SurfaceFailed { message: str }
+    NotSupported { feature: str }
+    Utf8Malformed
+}

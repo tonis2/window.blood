@@ -1,0 +1,238 @@
+namespace win
+
+priv fn run_live_backend_smoke(backend: Backend) needs { WindowHost } fails { Error } {
+    let w = WindowHost.open(WindowDesc {
+        title: "window.blood test"
+        x: 0i32
+        y: 0i32
+        width: 320i32
+        height: 240i32
+        backend
+    })?
+    defer WindowHost.close(move w)
+
+    let actual = WindowHost.backend(w)?
+    if backend != .Auto {
+        assert actual == backend
+    } else {
+        assert actual == .Wayland || actual == .X11
+    }
+
+    WindowHost.set_title(w, "window.blood renamed")?
+    WindowHost.set_cursor(w, .PointingHand)?
+    WindowHost.set_size(w, 360i32, 260i32)?
+    WindowHost.set_clipboard(w, "blood-clipboard-ok")?
+    assert WindowHost.get_clipboard(w)? == "blood-clipboard-ok"
+    WindowHost.wake(w)?
+
+    let s1 = WindowHost.poll(w, false)?
+    assert s1.backend == actual
+    assert s1.width > 0.0f32
+    assert s1.height > 0.0f32
+    assert s1.scale >= 1.0f32
+    assert !s1.should_close
+
+    let s2 = WindowHost.snapshot(w)?
+    assert s2.backend == actual
+    assert s2.width > 0.0f32
+}
+
+test "key code round-trip and KeyState 128-bit bitset" {
+    assert Key.from_code(0u32) == .Empty
+    assert Key.Empty.code() == 0u32
+    for i in 1u32..120u32 {
+        let k = Key.from_code(i)
+        assert k != .Empty
+        assert k.code() == i
+    }
+    assert Key.from_code(120u32) == .Empty
+
+    let ks = KeyState {}
+    assert !ks.any_pressed()
+    ks.set(.A, true)
+    ks.set(.Escape, true)
+    ks.set(.F1, true)
+    ks.set(.LeftMouse, true)
+    ks.set(.Mouse5, true)
+    assert ks.any_pressed()
+    assert ks.is_pressed(.A)
+    assert ks.is_pressed(.Escape)
+    assert ks.is_pressed(.F1)
+    assert ks.is_pressed(.LeftMouse)
+    assert ks.is_pressed(.Mouse5)
+    assert !ks.is_pressed(.B)
+    assert !ks.is_pressed(.RightMouse)
+
+    ks.set(.LeftMouse, false)
+    ks.set(.A, false)
+    assert !ks.is_pressed(.LeftMouse)
+    assert !ks.is_pressed(.A)
+    assert ks.is_pressed(.Mouse5)
+}
+
+test "backend required vulkan extensions" {
+    let wl = Backend.Wayland.required_vk_extensions()
+    assert wl.len() == 2 && wl[0] == "VK_KHR_surface" && wl[1] == "VK_KHR_wayland_surface"
+    let x11 = Backend.X11.required_vk_extensions()
+    assert x11.len() == 2 && x11[0] == "VK_KHR_surface" && x11[1] == "VK_KHR_xcb_surface"
+    let w32 = Backend.Win32.required_vk_extensions()
+    assert w32.len() == 2 && w32[0] == "VK_KHR_surface" && w32[1] == "VK_KHR_win32_surface"
+    let mac = Backend.Cocoa.required_vk_extensions()
+    assert mac.len() == 2 && mac[0] == "VK_KHR_surface" && mac[1] == "VK_EXT_metal_surface"
+    let sim = Backend.Sim.required_vk_extensions()
+    assert sim.len() == 1 && sim[0] == "VK_KHR_surface"
+    assert Backend.Auto.required_vk_extensions().is_empty()
+}
+
+test "sim lifecycle, latch vs event log, scroll, text, resize, and clipboard" {
+    provide { WindowHost.Sim } {
+        let w = WindowHost.open(WindowDesc { title: "Sim", width: 800i32, height: 600i32 })?
+        defer WindowHost.close(move w)
+        assert WindowSimTape.live_windows() == 1u64
+        assert WindowHost.backend(w)? == .Sim
+
+        let s0 = WindowHost.poll(w, false)?
+        assert s0.events.len() == 1 && s0.events[0].kind == .WindowInit
+        assert s0.width == 800.0f32 && s0.height == 600.0f32
+
+        // Press and release inside a single poll: latch is false, event log preserves both edges.
+        WindowSimTape.push_key(w, .W, true)
+        WindowSimTape.push_key(w, .W, false)
+        WindowSimTape.push_key(w, .LeftShift, true)
+        WindowSimTape.push_button(w, .LeftMouse, true)
+        WindowSimTape.push_scroll(w, 0.5f32, 2.0f32, true)
+        WindowSimTape.push_text(w, "Hi!")
+        WindowSimTape.set_mouse(w, 120.0f32, 80.0f32)
+        let s1 = WindowHost.poll(w, false)?
+        assert !s1.is_pressed(.W)
+        assert s1.just_pressed(.W)
+        assert s1.just_released(.W)
+        assert s1.is_pressed(.LeftShift)
+        assert s1.is_pressed(.LeftMouse)
+        assert s1.is_pressed(.MouseScrollUp)
+        assert s1.scroll.x == 0.5f32 && s1.scroll.y == 2.0f32 && s1.scroll_precise
+        assert s1.text == "Hi!"
+        assert s1.mouse_pos.x == 120.0f32 && s1.mouse_pos.y == 80.0f32
+        assert s1.mouse_delta.x == 120.0f32 && s1.mouse_delta.y == 80.0f32
+
+        // Per-frame values clear on next poll; held keys remain latched.
+        let s2 = WindowHost.poll(w, false)?
+        assert s2.events.is_empty()
+        assert s2.text == ""
+        assert s2.scroll.x == 0.0f32 && s2.scroll.y == 0.0f32 && !s2.scroll_precise
+        assert !s2.is_pressed(.MouseScrollUp)
+        assert s2.is_pressed(.LeftShift)
+        assert s2.is_pressed(.LeftMouse)
+
+        // Pointer lock uses relative motion instead of absolute position diff.
+        WindowHost.set_pointer_lock(w, true)?
+        WindowSimTape.push_relative_motion(w, 12.5f32, -3.5f32)
+        let s3 = WindowHost.poll(w, false)?
+        assert s3.pointer_locked
+        assert s3.mouse_delta.x == 12.5f32 && s3.mouse_delta.y == -3.5f32
+
+        // Resize, scale, title, cursor, wake, clipboard, fullscreen, close.
+        WindowSimTape.trigger_resize(w, 640.0f32, 360.0f32, 2.0f32)
+        WindowHost.set_title(w, "Renamed")?
+        WindowHost.set_cursor(w, .IBeam)?
+        WindowHost.set_fullscreen(w, true)?
+        WindowHost.maximize(w)?
+        WindowHost.set_minimized(w, true)?
+        WindowHost.set_clipboard(w, "clip-test")?
+        WindowHost.wake(w)?
+        WindowSimTape.trigger_close(w)
+        let s4 = WindowHost.poll(w, false)?
+        assert s4.physical_width() == 1280u32
+        assert s4.physical_height() == 720u32
+        assert s4.fullscreen
+        assert s4.should_close
+        assert WindowSimTape.title(w) == "Renamed"
+        assert WindowSimTape.cursor(w) == .IBeam
+        assert WindowHost.get_clipboard(w)? == "clip-test"
+        assert WindowSimTape.wake_count(w) == 1u64
+    }
+}
+
+test "sim fault injection and surface creation" {
+    provide { WindowHost.Sim } {
+        WindowSimTape.inject_open_failure("no display")
+        let open_err = try {
+            let w = WindowHost.open(WindowDesc {})?
+            WindowHost.close(move w)
+            false
+        } catch {
+            Error.InitFailed { .. } => true
+            other => fail other
+        }
+        assert open_err
+        assert WindowSimTape.live_windows() == 0u64
+
+        let w = WindowHost.open(WindowDesc {})?
+        defer WindowHost.close(move w)
+        let surf = WindowHost.create_vk_surface(w, 42u64, 0u64)?
+        assert surf.raw >= 1000u64
+
+        WindowSimTape.inject_surface_failure("ext missing")
+        let surf_err = try {
+            let _ = WindowHost.create_vk_surface(w, 42u64, 0u64)?
+            false
+        } catch {
+            Error.SurfaceFailed { .. } => true
+            other => fail other
+        }
+        assert surf_err
+    }
+}
+
+test "property: random sim input sequences keep invariants" (_seed: u64, mut tape: std.Tape) {
+    provide { WindowHost.Sim } {
+        let w = WindowHost.open(WindowDesc { width: 640i32, height: 480i32 })?
+        errdefer WindowHost.close(move w)
+        let ops = tape.pick(20) + 4
+        for _i in 0..ops {
+            let op = tape.pick(6)
+            if op == 0 {
+                let code = (tape.pick(119) + 1).to_u32()
+                let down = tape.pick(2) == 1
+                WindowSimTape.push_key(w, Key.from_code(code), down)
+            } else if op == 1 {
+                let x = tape.pick(640).to_f32()
+                let y = tape.pick(480).to_f32()
+                WindowSimTape.set_mouse(w, x, y)
+            } else if op == 2 {
+                let lock = tape.pick(2) == 1
+                WindowHost.set_pointer_lock(w, lock)?
+            } else if op == 3 {
+                WindowSimTape.push_scroll(w, 1.0f32, -1.0f32, tape.pick(2) == 1)
+            } else if op == 4 {
+                let nw = (tape.pick(800) + 100).to_f32()
+                let nh = (tape.pick(600) + 100).to_f32()
+                WindowSimTape.trigger_resize(w, nw, nh, 1.5f32)
+            } else {
+                let st = WindowHost.poll(w, false)?
+                assert st.width > 0.0f32
+                assert st.height > 0.0f32
+            }
+        }
+        WindowHost.close(move w)
+        assert WindowSimTape.live_windows() == 0u64
+    }
+}
+
+test "live wayland backend smoke test" {
+    provide { WinShim, WindowHost.Live } {
+        run_live_backend_smoke(.Wayland)?
+    }
+}
+
+test "live x11 backend smoke test" {
+    provide { WinShim, WindowHost.Live } {
+        run_live_backend_smoke(.X11)?
+    }
+}
+
+test "live auto backend smoke test" {
+    provide { WinShim, WindowHost.Live } {
+        run_live_backend_smoke(.Auto)?
+    }
+}

@@ -1,0 +1,95 @@
+namespace win_demo
+
+priv fn has_flag(args: Vec<str>, flag: str) -> bool {
+    for a in args {
+        if a == flag {
+            return true
+        }
+    }
+    false
+}
+
+priv fn run_demo(smoke: bool) needs { win.WindowHost, std.sys.Stdio } fails { win.Error, std.sys.IoError } {
+    let desc = if smoke {
+        win.WindowDesc { title: "window.blood smoke", width: 400i32, height: 300i32 }
+    } else {
+        win.WindowDesc { title: "window.blood demo", width: 800i32, height: 600i32 }
+    }
+    let w = win.WindowHost.open(desc)?
+    defer win.WindowHost.close(move w)
+
+    let backend = win.WindowHost.backend(w)?
+    let vk_exts = backend.required_vk_extensions()
+    let st0 = win.WindowHost.poll(w, false)?
+    std.sys.Stdio.write_out(
+        "Opened window: backend=$backend size=${st0.width}x${st0.height} scale=${st0.scale} vk_exts=${vk_exts}\n"
+    )?
+
+    if smoke {
+        win.WindowHost.set_title(w, "window.blood smoke ok")?
+        win.WindowHost.wake(w)?
+        let _ = win.WindowHost.poll(w, false)?
+        let s2 = win.WindowHost.poll(w, false)?
+        std.sys.Stdio.write_out(
+            "Smoke OK: physical=${s2.physical_width()}x${s2.physical_height()} should_close=${s2.should_close}\n"
+        )?
+        return
+    }
+
+    std.sys.Stdio.write_out("Interactive mode: press Escape or close the window to exit.\n")?
+    while true {
+        let st = win.WindowHost.poll(w, true)?
+        if !st.events.is_empty() {
+            for ev in st.events {
+                if ev.kind == .KeyPressed || ev.kind == .MousePressed || ev.kind == .Resized {
+                    std.sys.Stdio.write_out("event: ${ev.kind} key=${ev.key} size=${st.width}x${st.height}\n")?
+                }
+            }
+        }
+        if !st.text.is_empty() {
+            std.sys.Stdio.write_out("text: \"${st.text}\"\n")?
+        }
+        if st.should_close || st.is_pressed(.Escape) {
+            break
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let smoke = has_flag(std.os.args(), "--smoke")
+    try {
+        provide { win.WinShim, win.WindowHost.Live } {
+            run_demo(smoke)?
+            0
+        }
+    } catch {
+        win.Error.InitFailed { message } => {
+            std.sys.Stdio.eprintln("win_demo init failed: $message")
+            1
+        }
+        win.Error.BackendUnavailable { backend } => {
+            std.sys.Stdio.eprintln("win_demo backend unavailable: $backend")
+            1
+        }
+        win.Error.InvalidHandle { id } => {
+            std.sys.Stdio.eprintln("win_demo invalid handle: $id")
+            1
+        }
+        win.Error.SurfaceFailed { message } => {
+            std.sys.Stdio.eprintln("win_demo surface failed: $message")
+            1
+        }
+        win.Error.NotSupported { feature } => {
+            std.sys.Stdio.eprintln("win_demo not supported: $feature")
+            1
+        }
+        win.Error.Utf8Malformed => {
+            std.sys.Stdio.eprintln("win_demo malformed UTF-8")
+            1
+        }
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("win_demo I/O error: $kind ($path)")
+            1
+        }
+    }
+}

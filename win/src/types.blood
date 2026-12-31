@@ -1,0 +1,589 @@
+namespace win
+
+/// Platform windowing backend.
+@derive(Copy, Eq, Hash, Show)
+pub enum Backend {
+    Auto
+    Wayland
+    X11
+    Win32
+    Cocoa
+    Sim
+}
+
+pub fn Backend.code(b: Backend) -> u32 {
+    match b {
+        .Auto => 0u32
+        .Wayland => 1u32
+        .X11 => 2u32
+        .Win32 => 3u32
+        .Cocoa => 4u32
+        .Sim => 5u32
+    }
+}
+
+pub fn Backend.from_code(c: u32) -> Backend {
+    match c {
+        1u32 => .Wayland
+        2u32 => .X11
+        3u32 => .Win32
+        4u32 => .Cocoa
+        5u32 => .Sim
+        _ => .Auto
+    }
+}
+
+/// Vulkan instance extensions required to create a `VkSurfaceKHR` on this backend.
+pub fn Backend.required_vk_extensions(b: Backend) -> Vec<str> {
+    match b {
+        .Wayland => ["VK_KHR_surface", "VK_KHR_wayland_surface"]
+        .X11 => ["VK_KHR_surface", "VK_KHR_xcb_surface"]
+        .Win32 => ["VK_KHR_surface", "VK_KHR_win32_surface"]
+        .Cocoa => ["VK_KHR_surface", "VK_EXT_metal_surface"]
+        .Sim => ["VK_KHR_surface"]
+        .Auto => []
+    }
+}
+
+/// Unified mouse cursor shapes.
+@derive(Copy, Eq, Hash, Show)
+pub enum CursorShape {
+    Arrow
+    PointingHand
+    IBeam
+    Crosshair
+    OpenHand
+    ClosedHand
+    ResizeH
+    ResizeV
+}
+
+pub fn CursorShape.code(s: CursorShape) -> u32 {
+    match s {
+        .Arrow => 0u32
+        .PointingHand => 1u32
+        .IBeam => 2u32
+        .Crosshair => 3u32
+        .OpenHand => 4u32
+        .ClosedHand => 5u32
+        .ResizeH => 6u32
+        .ResizeV => 7u32
+    }
+}
+
+/// Discrete window/input event types recorded during a `poll`.
+@derive(Copy, Eq, Hash, Show)
+pub enum EventType {
+    Empty
+    KeyPressed
+    KeyReleased
+    MousePressed
+    MouseReleased
+    MouseMotion
+    WindowInit
+    WindowRefresh
+    Quit
+    Resized
+}
+
+pub fn EventType.from_code(c: u32) -> EventType {
+    match c {
+        1u32 => .KeyPressed
+        2u32 => .KeyReleased
+        3u32 => .MousePressed
+        4u32 => .MouseReleased
+        5u32 => .MouseMotion
+        6u32 => .WindowInit
+        7u32 => .WindowRefresh
+        8u32 => .Quit
+        9u32 => .Resized
+        _ => .Empty
+    }
+}
+
+/// Platform-neutral keyboard keys and mouse buttons (codes 0..=119 match `win_abi.h`).
+@derive(Copy, Eq, Hash, Show)
+pub enum Key {
+    Empty
+    A
+    B
+    C
+    D
+    E
+    F
+    G
+    H
+    I
+    J
+    K
+    L
+    M
+    N
+    O
+    P
+    Q
+    R
+    S
+    T
+    U
+    V
+    W
+    X
+    Y
+    Z
+    Key0
+    Key1
+    Key2
+    Key3
+    Key4
+    Key5
+    Key6
+    Key7
+    Key8
+    Key9
+    Escape
+    Return
+    Space
+    Delete
+    Tab
+    Backspace
+    Insert
+    CapsLock
+    LeftShift
+    RightShift
+    LeftCtrl
+    RightCtrl
+    LeftAlt
+    RightAlt
+    LeftSuper
+    RightSuper
+    Menu
+    LeftArrow
+    RightArrow
+    UpArrow
+    DownArrow
+    NumLock
+    Num0
+    Num1
+    Num2
+    Num3
+    Num4
+    Num5
+    Num6
+    Num7
+    Num8
+    Num9
+    KpReturn
+    KpAdd
+    KpSubtract
+    KpMultiply
+    KpDivide
+    KpDecimal
+    F1
+    F2
+    F3
+    F4
+    F5
+    F6
+    F7
+    F8
+    F9
+    F10
+    F11
+    F12
+    F13
+    F14
+    F15
+    F16
+    F17
+    F18
+    F19
+    F20
+    Home
+    End
+    PageUp
+    PageDown
+    Minus
+    Equals
+    LeftBracket
+    RightBracket
+    Backslash
+    Semicolon
+    Apostrophe
+    Grave
+    Comma
+    Period
+    Slash
+    ScrollLock
+    Pause
+    PrintScreen
+    LeftMouse
+    RightMouse
+    MiddleMouse
+    MouseScrollUp
+    MouseScrollDown
+    Mouse4
+    Mouse5
+}
+
+pub fn Key.code(k: Key) -> u32 {
+    match k {
+        .Empty => 0u32
+        .A => 1u32
+        .B => 2u32
+        .C => 3u32
+        .D => 4u32
+        .E => 5u32
+        .F => 6u32
+        .G => 7u32
+        .H => 8u32
+        .I => 9u32
+        .J => 10u32
+        .K => 11u32
+        .L => 12u32
+        .M => 13u32
+        .N => 14u32
+        .O => 15u32
+        .P => 16u32
+        .Q => 17u32
+        .R => 18u32
+        .S => 19u32
+        .T => 20u32
+        .U => 21u32
+        .V => 22u32
+        .W => 23u32
+        .X => 24u32
+        .Y => 25u32
+        .Z => 26u32
+        .Key0 => 27u32
+        .Key1 => 28u32
+        .Key2 => 29u32
+        .Key3 => 30u32
+        .Key4 => 31u32
+        .Key5 => 32u32
+        .Key6 => 33u32
+        .Key7 => 34u32
+        .Key8 => 35u32
+        .Key9 => 36u32
+        .Escape => 37u32
+        .Return => 38u32
+        .Space => 39u32
+        .Delete => 40u32
+        .Tab => 41u32
+        .Backspace => 42u32
+        .Insert => 43u32
+        .CapsLock => 44u32
+        .LeftShift => 45u32
+        .RightShift => 46u32
+        .LeftCtrl => 47u32
+        .RightCtrl => 48u32
+        .LeftAlt => 49u32
+        .RightAlt => 50u32
+        .LeftSuper => 51u32
+        .RightSuper => 52u32
+        .Menu => 53u32
+        .LeftArrow => 54u32
+        .RightArrow => 55u32
+        .UpArrow => 56u32
+        .DownArrow => 57u32
+        .NumLock => 58u32
+        .Num0 => 59u32
+        .Num1 => 60u32
+        .Num2 => 61u32
+        .Num3 => 62u32
+        .Num4 => 63u32
+        .Num5 => 64u32
+        .Num6 => 65u32
+        .Num7 => 66u32
+        .Num8 => 67u32
+        .Num9 => 68u32
+        .KpReturn => 69u32
+        .KpAdd => 70u32
+        .KpSubtract => 71u32
+        .KpMultiply => 72u32
+        .KpDivide => 73u32
+        .KpDecimal => 74u32
+        .F1 => 75u32
+        .F2 => 76u32
+        .F3 => 77u32
+        .F4 => 78u32
+        .F5 => 79u32
+        .F6 => 80u32
+        .F7 => 81u32
+        .F8 => 82u32
+        .F9 => 83u32
+        .F10 => 84u32
+        .F11 => 85u32
+        .F12 => 86u32
+        .F13 => 87u32
+        .F14 => 88u32
+        .F15 => 89u32
+        .F16 => 90u32
+        .F17 => 91u32
+        .F18 => 92u32
+        .F19 => 93u32
+        .F20 => 94u32
+        .Home => 95u32
+        .End => 96u32
+        .PageUp => 97u32
+        .PageDown => 98u32
+        .Minus => 99u32
+        .Equals => 100u32
+        .LeftBracket => 101u32
+        .RightBracket => 102u32
+        .Backslash => 103u32
+        .Semicolon => 104u32
+        .Apostrophe => 105u32
+        .Grave => 106u32
+        .Comma => 107u32
+        .Period => 108u32
+        .Slash => 109u32
+        .ScrollLock => 110u32
+        .Pause => 111u32
+        .PrintScreen => 112u32
+        .LeftMouse => 113u32
+        .RightMouse => 114u32
+        .MiddleMouse => 115u32
+        .MouseScrollUp => 116u32
+        .MouseScrollDown => 117u32
+        .Mouse4 => 118u32
+        .Mouse5 => 119u32
+    }
+}
+
+pub fn Key.from_code(c: u32) -> Key {
+    match c {
+        1u32 => .A
+        2u32 => .B
+        3u32 => .C
+        4u32 => .D
+        5u32 => .E
+        6u32 => .F
+        7u32 => .G
+        8u32 => .H
+        9u32 => .I
+        10u32 => .J
+        11u32 => .K
+        12u32 => .L
+        13u32 => .M
+        14u32 => .N
+        15u32 => .O
+        16u32 => .P
+        17u32 => .Q
+        18u32 => .R
+        19u32 => .S
+        20u32 => .T
+        21u32 => .U
+        22u32 => .V
+        23u32 => .W
+        24u32 => .X
+        25u32 => .Y
+        26u32 => .Z
+        27u32 => .Key0
+        28u32 => .Key1
+        29u32 => .Key2
+        30u32 => .Key3
+        31u32 => .Key4
+        32u32 => .Key5
+        33u32 => .Key6
+        34u32 => .Key7
+        35u32 => .Key8
+        36u32 => .Key9
+        37u32 => .Escape
+        38u32 => .Return
+        39u32 => .Space
+        40u32 => .Delete
+        41u32 => .Tab
+        42u32 => .Backspace
+        43u32 => .Insert
+        44u32 => .CapsLock
+        45u32 => .LeftShift
+        46u32 => .RightShift
+        47u32 => .LeftCtrl
+        48u32 => .RightCtrl
+        49u32 => .LeftAlt
+        50u32 => .RightAlt
+        51u32 => .LeftSuper
+        52u32 => .RightSuper
+        53u32 => .Menu
+        54u32 => .LeftArrow
+        55u32 => .RightArrow
+        56u32 => .UpArrow
+        57u32 => .DownArrow
+        58u32 => .NumLock
+        59u32 => .Num0
+        60u32 => .Num1
+        61u32 => .Num2
+        62u32 => .Num3
+        63u32 => .Num4
+        64u32 => .Num5
+        65u32 => .Num6
+        66u32 => .Num7
+        67u32 => .Num8
+        68u32 => .Num9
+        69u32 => .KpReturn
+        70u32 => .KpAdd
+        71u32 => .KpSubtract
+        72u32 => .KpMultiply
+        73u32 => .KpDivide
+        74u32 => .KpDecimal
+        75u32 => .F1
+        76u32 => .F2
+        77u32 => .F3
+        78u32 => .F4
+        79u32 => .F5
+        80u32 => .F6
+        81u32 => .F7
+        82u32 => .F8
+        83u32 => .F9
+        84u32 => .F10
+        85u32 => .F11
+        86u32 => .F12
+        87u32 => .F13
+        88u32 => .F14
+        89u32 => .F15
+        90u32 => .F16
+        91u32 => .F17
+        92u32 => .F18
+        93u32 => .F19
+        94u32 => .F20
+        95u32 => .Home
+        96u32 => .End
+        97u32 => .PageUp
+        98u32 => .PageDown
+        99u32 => .Minus
+        100u32 => .Equals
+        101u32 => .LeftBracket
+        102u32 => .RightBracket
+        103u32 => .Backslash
+        104u32 => .Semicolon
+        105u32 => .Apostrophe
+        106u32 => .Grave
+        107u32 => .Comma
+        108u32 => .Period
+        109u32 => .Slash
+        110u32 => .ScrollLock
+        111u32 => .Pause
+        112u32 => .PrintScreen
+        113u32 => .LeftMouse
+        114u32 => .RightMouse
+        115u32 => .MiddleMouse
+        116u32 => .MouseScrollUp
+        117u32 => .MouseScrollDown
+        118u32 => .Mouse4
+        119u32 => .Mouse5
+        _ => .Empty
+    }
+}
+
+/// 2D floating-point vector in logical window units (bottom-left origin).
+@derive(Copy, Show)
+pub struct Vec2 {
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+}
+
+/// Single discrete transition drained by `WindowHost.poll`.
+@derive(Copy, Eq, Hash, Show)
+pub struct Event {
+    pub kind: EventType = .Empty
+    pub key: Key = .Empty
+}
+
+/// 128-bit pressed-key latch covering all `Key` variants (`0..=119`).
+@derive(Copy, Eq, Hash, Show)
+pub struct KeyState {
+    pub lo: u64 = 0u64
+    pub hi: u64 = 0u64
+}
+
+pub fn KeyState.is_pressed(s: KeyState, k: Key) -> bool {
+    let c = k.code()
+    if c == 0u32 || c >= 120u32 {
+        false
+    } else if c < 64u32 {
+        ((s.lo >> c.to_u64()) & 1u64) != 0u64
+    } else {
+        ((s.hi >> (c - 64u32).to_u64()) & 1u64) != 0u64
+    }
+}
+
+pub fn KeyState.set(mut s: KeyState, k: Key, down: bool) {
+    let c = k.code()
+    if c == 0u32 || c >= 120u32 {
+        return
+    }
+    if c < 64u32 {
+        let mask = 1u64 << c.to_u64()
+        if down { s.lo = s.lo | mask } else { s.lo = s.lo & (mask ^ 0xFFFF_FFFF_FFFF_FFFFu64) }
+    } else {
+        let mask = 1u64 << (c - 64u32).to_u64()
+        if down { s.hi = s.hi | mask } else { s.hi = s.hi & (mask ^ 0xFFFF_FFFF_FFFF_FFFFu64) }
+    }
+}
+
+pub fn KeyState.any_pressed(s: KeyState) -> bool {
+    s.lo != 0u64 || s.hi != 0u64
+}
+
+/// Window creation descriptor.
+pub struct WindowDesc {
+    pub title: str = "Blood Window"
+    pub x: i32 = 0i32
+    pub y: i32 = 0i32
+    pub width: i32 = 800i32
+    pub height: i32 = 600i32
+    pub backend: Backend = .Auto
+}
+
+/// Per-frame snapshot and drained event queue returned by `WindowHost.poll`.
+pub struct FrameState {
+    pub keys: KeyState = KeyState {}
+    pub events: Vec<Event> = []
+    pub text: str = ""
+    pub width: f32 = 0.0f32
+    pub height: f32 = 0.0f32
+    pub scale: f32 = 1.0f32
+    pub mouse_pos: Vec2 = Vec2 {}
+    pub mouse_delta: Vec2 = Vec2 {}
+    pub scroll: Vec2 = Vec2 {}
+    pub scroll_precise: bool = false
+    pub should_close: bool = false
+    pub fullscreen: bool = false
+    pub pointer_locked: bool = false
+    pub backend: Backend = .Auto
+}
+
+pub fn FrameState.is_pressed(s: FrameState, k: Key) -> bool {
+    s.keys.is_pressed(k)
+}
+
+pub fn FrameState.just_pressed(s: FrameState, k: Key) -> bool {
+    for ev in s.events {
+        if (ev.kind == .KeyPressed || ev.kind == .MousePressed) && ev.key == k {
+            return true
+        }
+    }
+    false
+}
+
+pub fn FrameState.just_released(s: FrameState, k: Key) -> bool {
+    for ev in s.events {
+        if (ev.kind == .KeyReleased || ev.kind == .MouseReleased) && ev.key == k {
+            return true
+        }
+    }
+    false
+}
+
+pub fn FrameState.physical_width(s: FrameState) -> u32 {
+    let sc = if s.scale > 0.0f32 { s.scale } else { 1.0f32 }
+    let v = (s.width * sc).round()
+    if v < 0.0f32 { 0u32 } else { v.to_u32() }
+}
+
+pub fn FrameState.physical_height(s: FrameState) -> u32 {
+    let sc = if s.scale > 0.0f32 { s.scale } else { 1.0f32 }
+    let v = (s.height * sc).round()
+    if v < 0.0f32 { 0u32 } else { v.to_u32() }
+}

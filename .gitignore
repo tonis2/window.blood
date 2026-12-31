@@ -1,0 +1,21 @@
+# Build outputs and temporary files
+build/
+target/
+.blood/
+tmp/
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.out
+*.dSYM/
+
+# OS and editor files
+.DS_Store
+.vscode/
+.claude/

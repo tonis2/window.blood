@@ -1,0 +1,486 @@
+namespace win
+
+struct SimWindow {
+    title: str
+    width: f32
+    height: f32
+    scale: f32
+    keys: KeyState
+    pending_events: Vec<Event>
+    pending_text: str
+    mouse_pos: Vec2
+    last_mouse: Vec2
+    has_last_mouse: bool
+    rel_dx: f32
+    rel_dy: f32
+    pending_scroll_x: f32
+    pending_scroll_y: f32
+    pending_scroll_precise: bool
+    should_close: bool
+    fullscreen: bool
+    minimized: bool
+    maximized: bool
+    pointer_locked: bool
+    cursor: CursorShape
+    clipboard: str
+    wake_count: u64
+}
+
+struct SimState {
+    windows: Map<u64, SimWindow>
+    next_id: u64
+    next_surface: u64
+    open_fault: Option<str>
+    surface_fault: Option<str>
+}
+
+priv fn new_sim_state() -> std.sync.Mutex<SimState> {
+    std.sync.Mutex.new(SimState {
+        windows: Map.new()
+        next_id: 1u64
+        next_surface: 1000u64
+        open_fault: .None
+        surface_fault: .None
+    })
+}
+
+priv fn sim_snapshot_of(sw: SimWindow, move events: Vec<Event>, move text: str, mdx: f32, mdy: f32, sx: f32, sy: f32, sp: bool) -> FrameState {
+    FrameState {
+        keys: sw.keys
+        events
+        text
+        width: sw.width
+        height: sw.height
+        scale: sw.scale
+        mouse_pos: sw.mouse_pos
+        mouse_delta: Vec2 { x: mdx, y: mdy }
+        scroll: Vec2 { x: sx, y: sy }
+        scroll_precise: sp
+        should_close: sw.should_close
+        fullscreen: sw.fullscreen
+        pointer_locked: sw.pointer_locked
+        backend: .Sim
+    }
+}
+
+/// Pure in-memory window simulator for headless unit tests, fault injection, and property tests.
+pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
+    let state: std.sync.Mutex<SimState> = new_sim_state()
+
+    fn open(desc: WindowDesc) -> Window fails { Error } {
+        let id = state.with { mut s =>
+            if s.open_fault is .Some(msg) {
+                let message = msg.clone()
+                s.open_fault = .None
+                fail Error.InitFailed { message }
+            }
+            if desc.width <= 0i32 || desc.height <= 0i32 {
+                fail Error.InitFailed { message: "window dimensions must be positive" }
+            }
+            let assigned = s.next_id
+            s.next_id += 1u64
+            let init_events: Vec<Event> = [Event { kind: .WindowInit, key: .Empty }]
+            s.windows.insert(assigned, SimWindow {
+                title: desc.title.clone()
+                width: desc.width.to_f32()
+                height: desc.height.to_f32()
+                scale: 1.0f32
+                keys: KeyState {}
+                pending_events: init_events
+                pending_text: ""
+                mouse_pos: Vec2 {}
+                last_mouse: Vec2 {}
+                has_last_mouse: false
+                rel_dx: 0.0f32
+                rel_dy: 0.0f32
+                pending_scroll_x: 0.0f32
+                pending_scroll_y: 0.0f32
+                pending_scroll_precise: false
+                should_close: false
+                fullscreen: false
+                minimized: false
+                maximized: false
+                pointer_locked: false
+                cursor: .Arrow
+                clipboard: ""
+                wake_count: 0u64
+            })
+            assigned
+        }
+        Window { id }
+    }
+
+    fn close(move w: Window) {
+        let id = Window.into_raw_id(move w)
+        state.with { mut s =>
+            let _ = s.windows.remove(id)
+        }
+    }
+
+    fn poll(w: Window, _wait: bool) -> FrameState fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.remove(id) {
+                .Some(sw) => {
+                    let events = sw.pending_events
+                    sw.pending_events = []
+                    let text = sw.pending_text
+                    sw.pending_text = ""
+                    let sx = sw.pending_scroll_x
+                    let sy = sw.pending_scroll_y
+                    let sp = sw.pending_scroll_precise
+                    sw.pending_scroll_x = 0.0f32
+                    sw.pending_scroll_y = 0.0f32
+                    sw.pending_scroll_precise = false
+
+                    let mdx = if sw.pointer_locked {
+                        let d = sw.rel_dx
+                        sw.rel_dx = 0.0f32
+                        d
+                    } else if sw.has_last_mouse {
+                        sw.mouse_pos.x - sw.last_mouse.x
+                    } else {
+                        0.0f32
+                    }
+                    let mdy = if sw.pointer_locked {
+                        let d = sw.rel_dy
+                        sw.rel_dy = 0.0f32
+                        d
+                    } else if sw.has_last_mouse {
+                        sw.mouse_pos.y - sw.last_mouse.y
+                    } else {
+                        0.0f32
+                    }
+                    sw.last_mouse = sw.mouse_pos
+                    sw.has_last_mouse = true
+
+                    let snap = sim_snapshot_of(sw, move events, move text, mdx, mdy, sx, sy, sp)
+                    // Scroll latch clears after being observed in one poll.
+                    sw.keys.set(.MouseScrollUp, false)
+                    sw.keys.set(.MouseScrollDown, false)
+                    s.windows.insert(id, move sw)
+                    snap
+                }
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn snapshot(w: Window) -> FrameState fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.get_cloned(id) {
+                .Some(sw) => sim_snapshot_of(sw, [], "", 0.0f32, 0.0f32, 0.0f32, 0.0f32, false)
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn backend(w: Window) -> Backend fails { Error } {
+        let id = w.raw_id()
+        state.with { s =>
+            if s.windows.contains(id) { .Sim } else { fail Error.InvalidHandle { id } }
+        }
+    }
+
+    fn wake(w: Window) fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.remove(id) {
+                .Some(sw) => {
+                    sw.wake_count += 1u64
+                    s.windows.insert(id, move sw)
+                }
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn set_title(w: Window, title: str) fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.remove(id) {
+                .Some(sw) => {
+                    sw.title = title.clone()
+                    s.windows.insert(id, move sw)
+                }
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn set_size(w: Window, width: i32, height: i32) fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.remove(id) {
+                .Some(sw) => {
+                    if width > 0i32 && height > 0i32 {
+                        sw.width = width.to_f32()
+                        sw.height = height.to_f32()
+                        sw.pending_events.push(Event { kind: .Resized, key: .Empty })
+                    }
+                    s.windows.insert(id, move sw)
+                }
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn set_fullscreen(w: Window, on: bool) fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.remove(id) {
+                .Some(sw) => {
+                    sw.fullscreen = on
+                    s.windows.insert(id, move sw)
+                }
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn maximize(w: Window) fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.remove(id) {
+                .Some(sw) => {
+                    sw.maximized = true
+                    s.windows.insert(id, move sw)
+                }
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn set_minimized(w: Window, minimized: bool) fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.remove(id) {
+                .Some(sw) => {
+                    sw.minimized = minimized
+                    s.windows.insert(id, move sw)
+                }
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn set_cursor(w: Window, shape: CursorShape) fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.remove(id) {
+                .Some(sw) => {
+                    sw.cursor = shape
+                    s.windows.insert(id, move sw)
+                }
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn set_pointer_lock(w: Window, locked: bool) fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.remove(id) {
+                .Some(sw) => {
+                    sw.pointer_locked = locked
+                    sw.rel_dx = 0.0f32
+                    sw.rel_dy = 0.0f32
+                    s.windows.insert(id, move sw)
+                }
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn set_clipboard(w: Window, text: str) fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            match s.windows.remove(id) {
+                .Some(sw) => {
+                    sw.clipboard = text.clone()
+                    s.windows.insert(id, move sw)
+                }
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn get_clipboard(w: Window) -> str fails { Error } {
+        let id = w.raw_id()
+        state.with { s =>
+            match s.windows.get_cloned(id) {
+                .Some(sw) => sw.clipboard
+                .None => fail Error.InvalidHandle { id }
+            }
+        }
+    }
+
+    fn create_vk_surface(w: Window, vk_instance: u64, _get_instance_proc_addr: u64) -> VkSurfaceHandle fails { Error } {
+        let id = w.raw_id()
+        state.with { mut s =>
+            if !s.windows.contains(id) {
+                fail Error.InvalidHandle { id }
+            }
+            if vk_instance == 0u64 {
+                fail Error.SurfaceFailed { message: "null VkInstance" }
+            }
+            if s.surface_fault is .Some(msg) {
+                let message = msg.clone()
+                s.surface_fault = .None
+                fail Error.SurfaceFailed { message }
+            }
+            let surf = s.next_surface
+            s.next_surface += 1u64
+            VkSurfaceHandle { raw: surf }
+        }
+    }
+
+    fn live_windows() -> u64 {
+        state.with { s => s.windows.len() }
+    }
+
+    fn wake_count(w: Window) -> u64 {
+        let id = w.raw_id()
+        state.with { s =>
+            match s.windows.get_view(id) {
+                .Some(sw) => sw.wake_count
+                .None => 0u64
+            }
+        }
+    }
+
+    fn title(w: Window) -> str {
+        let id = w.raw_id()
+        state.with { s =>
+            match s.windows.get_cloned(id) {
+                .Some(sw) => sw.title
+                .None => ""
+            }
+        }
+    }
+
+    fn cursor(w: Window) -> CursorShape {
+        let id = w.raw_id()
+        state.with { s =>
+            match s.windows.get_view(id) {
+                .Some(sw) => sw.cursor
+                .None => .Arrow
+            }
+        }
+    }
+
+    fn push_key(w: Window, key: Key, down: bool) {
+        let id = w.raw_id()
+        state.with { mut s =>
+            if s.windows.remove(id) is .Some(sw) {
+                sw.keys.set(key, down)
+                sw.pending_events.push(Event {
+                    kind: if down { .KeyPressed } else { .KeyReleased }
+                    key
+                })
+                s.windows.insert(id, move sw)
+            }
+        }
+    }
+
+    fn push_button(w: Window, button: Key, down: bool) {
+        let id = w.raw_id()
+        state.with { mut s =>
+            if s.windows.remove(id) is .Some(sw) {
+                sw.keys.set(button, down)
+                sw.pending_events.push(Event {
+                    kind: if down { .MousePressed } else { .MouseReleased }
+                    key: button
+                })
+                s.windows.insert(id, move sw)
+            }
+        }
+    }
+
+    fn set_mouse(w: Window, x: f32, y: f32) {
+        let id = w.raw_id()
+        state.with { mut s =>
+            if s.windows.remove(id) is .Some(sw) {
+                sw.mouse_pos = Vec2 { x, y }
+                sw.pending_events.push(Event { kind: .MouseMotion, key: .Empty })
+                s.windows.insert(id, move sw)
+            }
+        }
+    }
+
+    fn push_relative_motion(w: Window, dx: f32, dy: f32) {
+        let id = w.raw_id()
+        state.with { mut s =>
+            if s.windows.remove(id) is .Some(sw) {
+                sw.rel_dx += dx
+                sw.rel_dy += dy
+                sw.pending_events.push(Event { kind: .MouseMotion, key: .Empty })
+                s.windows.insert(id, move sw)
+            }
+        }
+    }
+
+    fn push_scroll(w: Window, dx: f32, dy: f32, precise: bool) {
+        let id = w.raw_id()
+        state.with { mut s =>
+            if s.windows.remove(id) is .Some(sw) {
+                sw.pending_scroll_x += dx
+                sw.pending_scroll_y += dy
+                if precise { sw.pending_scroll_precise = true }
+                if dy > 0.0f32 {
+                    sw.keys.set(.MouseScrollUp, true)
+                } else if dy < 0.0f32 {
+                    sw.keys.set(.MouseScrollDown, true)
+                }
+                s.windows.insert(id, move sw)
+            }
+        }
+    }
+
+    fn push_text(w: Window, text: str) {
+        let id = w.raw_id()
+        state.with { mut s =>
+            if s.windows.remove(id) is .Some(sw) {
+                sw.pending_text = "${sw.pending_text}$text"
+                s.windows.insert(id, move sw)
+            }
+        }
+    }
+
+    fn trigger_resize(w: Window, width: f32, height: f32, scale: f32) {
+        let id = w.raw_id()
+        state.with { mut s =>
+            if s.windows.remove(id) is .Some(sw) {
+                sw.width = width
+                sw.height = height
+                sw.scale = scale
+                sw.pending_events.push(Event { kind: .Resized, key: .Empty })
+                s.windows.insert(id, move sw)
+            }
+        }
+    }
+
+    fn trigger_close(w: Window) {
+        let id = w.raw_id()
+        state.with { mut s =>
+            if s.windows.remove(id) is .Some(sw) {
+                sw.should_close = true
+                sw.pending_events.push(Event { kind: .Quit, key: .Empty })
+                s.windows.insert(id, move sw)
+            }
+        }
+    }
+
+    fn inject_open_failure(message: str) {
+        state.with { mut s =>
+            s.open_fault = .Some(message.clone())
+        }
+    }
+
+    fn inject_surface_failure(message: str) {
+        state.with { mut s =>
+            s.surface_fault = .Some(message.clone())
+        }
+    }
+}

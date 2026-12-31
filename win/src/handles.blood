@@ -1,0 +1,19 @@
+namespace win
+
+/// Owning linear OS window handle. Must be closed with `WindowHost.close`.
+pub linear struct Window {
+    priv id: u64
+}
+
+pub fn Window.raw_id(w: Window) -> u64 { w.id }
+pub fn Window.into_raw_id(move w: Window) -> u64 {
+    let Window { id } = move w
+    id
+}
+
+/// Raw `VkSurfaceKHR` handle returned by `WindowHost.create_vk_surface`.
+/// Ownership transfers to the caller's Vulkan instance (destroy via `vkDestroySurfaceKHR`).
+@derive(Copy, Eq, Hash, Show)
+pub struct VkSurfaceHandle {
+    pub raw: u64
+}

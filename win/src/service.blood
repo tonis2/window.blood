@@ -1,0 +1,40 @@
+namespace win
+
+/// Platform windowing effect service.
+/// Use `WindowHost.Live` for real OS windows or `WindowHost.Sim` for zero-display tests.
+pub service WindowHost {
+    fn open(desc: WindowDesc) -> Window fails { Error };
+    fn close(move w: Window);
+    fn poll(w: Window, wait: bool) -> FrameState fails { Error };
+    fn snapshot(w: Window) -> FrameState fails { Error };
+    fn backend(w: Window) -> Backend fails { Error };
+    fn wake(w: Window) fails { Error };
+    fn set_title(w: Window, title: str) fails { Error };
+    fn set_size(w: Window, width: i32, height: i32) fails { Error };
+    fn set_fullscreen(w: Window, on: bool) fails { Error };
+    fn maximize(w: Window) fails { Error };
+    fn set_minimized(w: Window, minimized: bool) fails { Error };
+    fn set_cursor(w: Window, shape: CursorShape) fails { Error };
+    fn set_pointer_lock(w: Window, locked: bool) fails { Error };
+    fn set_clipboard(w: Window, text: str) fails { Error };
+    fn get_clipboard(w: Window) -> str fails { Error };
+    fn create_vk_surface(w: Window, vk_instance: u64, get_instance_proc_addr: u64) -> VkSurfaceHandle fails { Error };
+}
+
+/// Deterministic test harness controls provided alongside `WindowHost.Sim`.
+pub service WindowSimTape {
+    fn live_windows() -> u64;
+    fn wake_count(w: Window) -> u64;
+    fn title(w: Window) -> str;
+    fn cursor(w: Window) -> CursorShape;
+    fn push_key(w: Window, key: Key, down: bool);
+    fn push_button(w: Window, button: Key, down: bool);
+    fn set_mouse(w: Window, x: f32, y: f32);
+    fn push_relative_motion(w: Window, dx: f32, dy: f32);
+    fn push_scroll(w: Window, dx: f32, dy: f32, precise: bool);
+    fn push_text(w: Window, text: str);
+    fn trigger_resize(w: Window, width: f32, height: f32, scale: f32);
+    fn trigger_close(w: Window);
+    fn inject_open_failure(message: str);
+    fn inject_surface_failure(message: str);
+}
