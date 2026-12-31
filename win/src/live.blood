@@ -100,7 +100,7 @@ priv fn lookup_raw(state: std.sync.Mutex<LiveState>, w: Window) -> u64 fails { E
     state.with { s =>
         match s.handles.get_cloned(id) {
             .Some(raw) => raw
-            .None => fail Error.InvalidHandle { id }
+            .None => fail Error { kind: .InvalidHandle { id } }
         }
     }
 }
@@ -133,12 +133,12 @@ pub layer WindowHost.Live(): WindowHost needs { WinShim } {
     fn open(desc: WindowDesc) -> Window fails { Error } {
         let raw: u64 = provide { std.mem.Arena } {
             let cs = std.ffi.CStr.from_str(desc.title) catch {
-                std.Malformed { .. } => fail Error.Utf8Malformed
+                std.Malformed { .. } => fail Error { kind: .Utf8Malformed }
             }
             WinShim.create(desc.x, desc.y, desc.width, desc.height, cs, desc.backend.code())
         }
         if raw == 0u64 {
-            fail Error.BackendUnavailable { backend: "${desc.backend}" }
+            fail Error { kind: .BackendUnavailable { backend: "${desc.backend}" } }
         }
         let id = state.with { mut s =>
             let assigned = s.next_id
@@ -168,7 +168,7 @@ pub layer WindowHost.Live(): WindowHost needs { WinShim } {
         let txt_mut = txt_buf.view_of_mut()
         let rc = WinShim.poll(raw, if wait { 1u32 } else { 0u32 }, mut snap, mut ev_mut, mut txt_mut)
         if rc != 0i32 {
-            fail Error.InvalidHandle { id: w.raw_id() }
+            fail Error { kind: .InvalidHandle { id: w.raw_id() } }
         }
         let ev_count = snap.event_count.to_u64()
         let ev_limit = if ev_count < ev_buf.len() { ev_count } else { ev_buf.len() }
@@ -185,7 +185,7 @@ pub layer WindowHost.Live(): WindowHost needs { WinShim } {
             ""
         } else {
             std.text.from_utf8_slice(txt_buf[0..txt_limit]) catch {
-                std.Malformed { .. } => fail Error.Utf8Malformed
+                std.Malformed { .. } => fail Error { kind: .Utf8Malformed }
             }
         }
         decode_snapshot(snap, move events, move text)
@@ -196,7 +196,7 @@ pub layer WindowHost.Live(): WindowHost needs { WinShim } {
         let snap = RawSnapshot {}
         let rc = WinShim.get_snapshot(raw, mut snap)
         if rc != 0i32 {
-            fail Error.InvalidHandle { id: w.raw_id() }
+            fail Error { kind: .InvalidHandle { id: w.raw_id() } }
         }
         decode_snapshot(snap, [], "")
     }
@@ -215,7 +215,7 @@ pub layer WindowHost.Live(): WindowHost needs { WinShim } {
         let raw = lookup_raw(state, w)?
         provide { std.mem.Arena } {
             let cs = std.ffi.CStr.from_str(title) catch {
-                std.Malformed { .. } => fail Error.Utf8Malformed
+                std.Malformed { .. } => fail Error { kind: .Utf8Malformed }
             }
             WinShim.set_title(raw, cs)
         }
@@ -267,7 +267,7 @@ pub layer WindowHost.Live(): WindowHost needs { WinShim } {
             ""
         } else {
             std.text.from_utf8_slice(buf[0..limit]) catch {
-                std.Malformed { .. } => fail Error.Utf8Malformed
+                std.Malformed { .. } => fail Error { kind: .Utf8Malformed }
             }
         }
     }
@@ -276,7 +276,7 @@ pub layer WindowHost.Live(): WindowHost needs { WinShim } {
         let raw = lookup_raw(state, w)?
         let surf = WinShim.create_vk_surface(raw, vk_instance, get_instance_proc_addr)
         if surf == 0u64 {
-            fail Error.SurfaceFailed { message: "failed to create VkSurfaceKHR" }
+            fail Error { kind: .SurfaceFailed { message: "failed to create VkSurfaceKHR" } }
         }
         VkSurfaceHandle { raw: surf }
     }

@@ -161,7 +161,7 @@ test "sim fault injection and surface creation" {
             WindowHost.close(move w)
             false
         } catch {
-            Error.InitFailed { .. } => true
+            Error { kind: .InitFailed { .. } } => true
             other => fail other
         }
         assert open_err
@@ -177,7 +177,7 @@ test "sim fault injection and surface creation" {
             let _ = WindowHost.create_vk_surface(w, 42u64, 0u64)?
             false
         } catch {
-            Error.SurfaceFailed { .. } => true
+            Error { kind: .SurfaceFailed { .. } } => true
             other => fail other
         }
         assert surf_err

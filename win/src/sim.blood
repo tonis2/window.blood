@@ -72,10 +72,10 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
             if s.open_fault is .Some(msg) {
                 let message = msg.clone()
                 s.open_fault = .None
-                fail Error.InitFailed { message }
+                fail Error { kind: .InitFailed { message } }
             }
             if desc.width <= 0i32 || desc.height <= 0i32 {
-                fail Error.InitFailed { message: "window dimensions must be positive" }
+                fail Error { kind: .InitFailed { message: "window dimensions must be positive" } }
             }
             let assigned = s.next_id
             s.next_id += 1u64
@@ -161,7 +161,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
                     s.windows.insert(id, move sw)
                     snap
                 }
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -171,7 +171,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
         state.with { mut s =>
             match s.windows.get_cloned(id) {
                 .Some(sw) => sim_snapshot_of(sw, [], "", 0.0f32, 0.0f32, 0.0f32, 0.0f32, false)
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -179,7 +179,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
     fn backend(w: Window) -> Backend fails { Error } {
         let id = w.raw_id()
         state.with { s =>
-            if s.windows.contains(id) { .Sim } else { fail Error.InvalidHandle { id } }
+            if s.windows.contains(id) { .Sim } else { fail Error { kind: .InvalidHandle { id } } }
         }
     }
 
@@ -191,7 +191,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
                     sw.wake_count += 1u64
                     s.windows.insert(id, move sw)
                 }
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -204,7 +204,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
                     sw.title = title.clone()
                     s.windows.insert(id, move sw)
                 }
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -221,7 +221,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
                     }
                     s.windows.insert(id, move sw)
                 }
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -234,7 +234,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
                     sw.fullscreen = on
                     s.windows.insert(id, move sw)
                 }
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -247,7 +247,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
                     sw.maximized = true
                     s.windows.insert(id, move sw)
                 }
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -260,7 +260,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
                     sw.minimized = minimized
                     s.windows.insert(id, move sw)
                 }
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -273,7 +273,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
                     sw.cursor = shape
                     s.windows.insert(id, move sw)
                 }
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -288,7 +288,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
                     sw.rel_dy = 0.0f32
                     s.windows.insert(id, move sw)
                 }
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -301,7 +301,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
                     sw.clipboard = text.clone()
                     s.windows.insert(id, move sw)
                 }
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -311,7 +311,7 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
         state.with { s =>
             match s.windows.get_cloned(id) {
                 .Some(sw) => sw.clipboard
-                .None => fail Error.InvalidHandle { id }
+                .None => fail Error { kind: .InvalidHandle { id } }
             }
         }
     }
@@ -320,15 +320,15 @@ pub layer WindowHost.Sim(): WindowHost, WindowSimTape {
         let id = w.raw_id()
         state.with { mut s =>
             if !s.windows.contains(id) {
-                fail Error.InvalidHandle { id }
+                fail Error { kind: .InvalidHandle { id } }
             }
             if vk_instance == 0u64 {
-                fail Error.SurfaceFailed { message: "null VkInstance" }
+                fail Error { kind: .SurfaceFailed { message: "null VkInstance" } }
             }
             if s.surface_fault is .Some(msg) {
                 let message = msg.clone()
                 s.surface_fault = .None
-                fail Error.SurfaceFailed { message }
+                fail Error { kind: .SurfaceFailed { message } }
             }
             let surf = s.next_surface
             s.next_surface += 1u64

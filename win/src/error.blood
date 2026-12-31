@@ -1,12 +1,18 @@
 namespace win
 
-/// Errors returned by window creation, polling, clipboard, and Vulkan surface operations.
+/// Specific reason a `win` operation failed.
 @derive(Eq, Hash, Show)
-pub enum Error {
+pub enum ErrorKind {
     InitFailed { message: str }
     BackendUnavailable { backend: str }
     InvalidHandle { id: u64 }
     SurfaceFailed { message: str }
     NotSupported { feature: str }
     Utf8Malformed
+}
+
+/// Errors returned by window creation, polling, clipboard, and Vulkan surface operations.
+@derive(Eq, Hash, Show)
+pub struct Error {
+    pub kind: ErrorKind
 }

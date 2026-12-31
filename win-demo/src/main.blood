@@ -63,28 +63,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
             0
         }
     } catch {
-        win.Error.InitFailed { message } => {
-            std.sys.Stdio.eprintln("win_demo init failed: $message")
-            1
-        }
-        win.Error.BackendUnavailable { backend } => {
-            std.sys.Stdio.eprintln("win_demo backend unavailable: $backend")
-            1
-        }
-        win.Error.InvalidHandle { id } => {
-            std.sys.Stdio.eprintln("win_demo invalid handle: $id")
-            1
-        }
-        win.Error.SurfaceFailed { message } => {
-            std.sys.Stdio.eprintln("win_demo surface failed: $message")
-            1
-        }
-        win.Error.NotSupported { feature } => {
-            std.sys.Stdio.eprintln("win_demo not supported: $feature")
-            1
-        }
-        win.Error.Utf8Malformed => {
-            std.sys.Stdio.eprintln("win_demo malformed UTF-8")
+        win.Error { kind } => {
+            std.sys.Stdio.eprintln("win_demo error: $kind")
             1
         }
         std.sys.IoError { kind, path } => {
